@@ -8,16 +8,25 @@ from pathlib import Path
 import fire
 import numpy as np
 import pandas as pd
+import tushare as ts
+import yaml
 from loguru import logger
 
-# get data from baostock
-import baostock as bs
-
 CUR_DIR = Path(__file__).resolve().parent
+DEFAULT_CONFIG_PATH = str(CUR_DIR.parent.parent.parent.parent / "config.yaml")
 sys.path.append(str(CUR_DIR.parent.parent.parent))
 
 
 from data_collector.utils import generate_minutes_calendar_from_daily
+
+
+def read_tushare_token(config_path: str = DEFAULT_CONFIG_PATH) -> str:
+    path = Path(config_path).expanduser()
+    if not path.exists():
+        raise FileNotFoundError(str(path))
+    with path.open() as f:
+        config = yaml.safe_load(f)
+    return config["tushare"]["token"]
 
 
 def read_calendar_from_qlib(qlib_dir: Path) -> pd.DataFrame:
@@ -45,7 +54,7 @@ def generate_qlib_calendar(date_list: List[str], freq: str) -> List[str]:
         raise ValueError(f"Unsupported freq: {freq}")
 
 
-def future_calendar_collector(qlib_dir: [str, Path], freq: str = "day"):
+def future_calendar_collector(qlib_dir: [str, Path], freq: str = "day", config_path: str = DEFAULT_CONFIG_PATH):
     """get future calendar
 
     Parameters
@@ -54,15 +63,14 @@ def future_calendar_collector(qlib_dir: [str, Path], freq: str = "day"):
         qlib data directory
     freq: str
         value from ["day", "1min"], by default day
+    config_path: str
+        path to the yaml config file containing the tushare token
     """
     qlib_dir = Path(qlib_dir).expanduser().resolve()
     if not qlib_dir.exists():
         raise FileNotFoundError(str(qlib_dir))
 
-    lg = bs.login()
-    if lg.error_code != "0":
-        logger.error(f"login error: {lg.error_msg}")
-        return
+    pro = ts.pro_api(read_tushare_token(config_path))
     # read daily calendar
     daily_calendar = read_calendar_from_qlib(qlib_dir)
     end_year = pd.Timestamp.now().year
@@ -70,17 +78,19 @@ def future_calendar_collector(qlib_dir: [str, Path], freq: str = "day"):
         start_year = pd.Timestamp.now().year
     else:
         start_year = pd.Timestamp(daily_calendar.iloc[-1, 0]).year
-    rs = bs.query_trade_dates(start_date=pd.Timestamp(f"{start_year}-01-01"), end_date=f"{end_year}-12-31")
-    data_list = []
-    while (rs.error_code == "0") & rs.next():
-        _row_data = rs.get_row_data()
-        if int(_row_data[1]) == 1:
-            data_list.append(_row_data[0])
-    data_list = sorted(data_list)
+    df = pro.trade_cal(
+        exchange="SSE",
+        start_date=f"{start_year}0101",
+        end_date=f"{end_year}1231",
+        is_open="1",
+    )
+    if df is None or df.empty:
+        logger.error(f"tushare trade_cal returned empty result: {start_year}0101 - {end_year}1231")
+        return
+    data_list = sorted(pd.to_datetime(df["cal_date"]).dt.strftime("%Y-%m-%d").tolist())
     date_list = generate_qlib_calendar(data_list, freq=freq)
     date_list = sorted(set(daily_calendar.loc[:, 0].values.tolist() + date_list))
     write_calendar_to_qlib(qlib_dir, date_list, freq=freq)
-    bs.logout()
     logger.info(f"get trading dates success: {start_year}-01-01 to {end_year}-12-31")
 
 

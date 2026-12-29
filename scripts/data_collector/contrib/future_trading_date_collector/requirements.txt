@@ -1,5 +1,6 @@
-baostock
+tushare
 fire
 numpy
 pandas
 loguru
+pyyaml

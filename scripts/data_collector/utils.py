@@ -14,6 +14,7 @@ from typing import Iterable, Tuple, List
 
 import numpy as np
 import pandas as pd
+import yaml
 from loguru import logger
 from yahooquery import Ticker
 from tqdm import tqdm
@@ -106,6 +107,13 @@ def get_calendar_list(bench_code="CSI300") -> List[pd.Timestamp]:
 '''
 
 
+def _get_tushare_token() -> str:
+    """load tushare token from config.yaml at the repo root"""
+    config_path = Path(__file__).resolve().parents[2] / "config.yaml"
+    with open(config_path, encoding="utf-8") as f:
+        return yaml.safe_load(f)["tushare"]["token"]
+
+
 def get_calendar_list(bench_code="tushare") -> List[pd.Timestamp]:
     """get SH/SZ history calendar list
 
@@ -124,14 +132,15 @@ def get_calendar_list(bench_code="tushare") -> List[pd.Timestamp]:
         import pandas as pd
         import tushare as ts
         from datetime import datetime
-        pro = ts.pro_api('4bc8b29889e8a157440f62b13b3573f5446ac92d7ef7eea5b3f93645')
-        end_date = datetime.strftime(datetime.now(), '%Y%m%d')
-        cal = pro.trade_cal(start_date='20050101', end_date=end_date, exchange='', is_open='1')
-        calendar = pd.to_datetime(cal['cal_date']).to_list()
+
+        pro = ts.pro_api(_get_tushare_token())
+        end_date = datetime.strftime(datetime.now(), "%Y%m%d")
+        cal = pro.trade_cal(start_date="20050101", end_date=end_date, exchange="", is_open="1")
+        calendar = pd.to_datetime(cal["cal_date"]).to_list()
         calendar = sorted(calendar)
     except Exception as e:
         logger.error(e)
-        raise Exception('get_calendar_list 函数 从 Tushare 中获取日历数据失败 ！！！')
+        raise Exception("get_calendar_list 函数 从 Tushare 中获取日历数据失败 ！！！")
     logger.info(f"end of get calendar list: {bench_code}.")
     return calendar
 
